@@ -6,6 +6,9 @@ namespace GoalPlannerApi.Tests.Services;
 
 public class GoalServiceTests
 {
+    private const string UserId = "user-1";
+    private const string OtherUserId = "user-2";
+
     [Fact]
     public void CreateGoal_AddsGoal()
     {
@@ -18,9 +21,10 @@ public class GoalServiceTests
             IsArchived: false
         );
 
-        var goal = service.Create(request);
+        var goal = service.Create(request, UserId);
 
         Assert.Equal(1, goal.Id);
+        Assert.Equal(UserId, goal.UserId);
         Assert.Equal("Learn C#", goal.Title);
         Assert.Equal(targetDate, goal.TargetDate);
         Assert.Equal(0, goal.ProgressPercentage);
@@ -37,7 +41,7 @@ public class GoalServiceTests
             ProgressPercentage: 50
         );
 
-        var goal = service.Create(request);
+        var goal = service.Create(request, UserId);
 
         Assert.Equal("Padded Title", goal.Title);
     }
@@ -51,7 +55,7 @@ public class GoalServiceTests
             TargetDate: DateTime.UtcNow.AddDays(1)
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        Assert.Throws<ArgumentException>(() => service.Create(request, UserId));
     }
 
     [Fact]
@@ -63,7 +67,7 @@ public class GoalServiceTests
             TargetDate: DateTime.UtcNow.AddDays(1)
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        Assert.Throws<ArgumentException>(() => service.Create(request, UserId));
     }
 
     [Fact]
@@ -76,7 +80,7 @@ public class GoalServiceTests
             ProgressPercentage: -1
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        Assert.Throws<ArgumentException>(() => service.Create(request, UserId));
     }
 
     [Fact]
@@ -89,7 +93,7 @@ public class GoalServiceTests
             ProgressPercentage: 101
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        Assert.Throws<ArgumentException>(() => service.Create(request, UserId));
     }
 
     [Fact]
@@ -102,7 +106,7 @@ public class GoalServiceTests
             ProgressPercentage: 0
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        Assert.Throws<ArgumentException>(() => service.Create(request, UserId));
     }
 
     [Fact]
@@ -114,13 +118,29 @@ public class GoalServiceTests
             TargetDate: DateTime.UtcNow.AddDays(1)
         );
 
-        Assert.Empty(service.GetAll());
+        Assert.Empty(service.GetAll(UserId));
 
-        service.Create(request);
-        Assert.Single(service.GetAll());
+        service.Create(request, UserId);
+        Assert.Single(service.GetAll(UserId));
 
-        service.Create(request with { Title = "Goal 2" });
-        Assert.Equal(2, service.GetAll().Count);
+        service.Create(request with { Title = "Goal 2" }, UserId);
+        Assert.Equal(2, service.GetAll(UserId).Count);
+    }
+
+    [Fact]
+    public void GetAll_ReturnsOnlyGoalsForUser()
+    {
+        var service = new GoalService();
+        service.Create(new CreateGoalRequest("User1 Goal", DateTime.UtcNow.AddDays(1)), UserId);
+        service.Create(new CreateGoalRequest("User2 Goal", DateTime.UtcNow.AddDays(1)), OtherUserId);
+
+        var user1Goals = service.GetAll(UserId);
+        var user2Goals = service.GetAll(OtherUserId);
+
+        Assert.Single(user1Goals);
+        Assert.Equal("User1 Goal", user1Goals[0].Title);
+        Assert.Single(user2Goals);
+        Assert.Equal("User2 Goal", user2Goals[0].Title);
     }
 
     [Fact]
@@ -132,9 +152,9 @@ public class GoalServiceTests
             TargetDate: DateTime.UtcNow.AddDays(1),
             ProgressPercentage: 75
         );
-        var created = service.Create(request);
+        var created = service.Create(request, UserId);
 
-        var found = service.GetById(created.Id);
+        var found = service.GetById(created.Id, UserId);
 
         Assert.NotNull(found);
         Assert.Equal(created.Id, found.Id);
@@ -147,7 +167,21 @@ public class GoalServiceTests
     {
         var service = new GoalService();
 
-        var result = service.GetById(999);
+        var result = service.GetById(999, UserId);
+
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void GetById_ReturnsNullWhenGoalBelongsToOtherUser()
+    {
+        var service = new GoalService();
+        var created = service.Create(
+            new CreateGoalRequest("Other User Goal", DateTime.UtcNow.AddDays(1)),
+            OtherUserId
+        );
+
+        var result = service.GetById(created.Id, UserId);
 
         Assert.Null(result);
     }
@@ -162,7 +196,7 @@ public class GoalServiceTests
             ProgressPercentage: 10,
             IsArchived: false
         );
-        var created = service.Create(createRequest);
+        var created = service.Create(createRequest, UserId);
 
         var updateRequest = new UpdateGoalRequest(
             Title: "Updated Title",
@@ -171,7 +205,7 @@ public class GoalServiceTests
             IsArchived: true
         );
 
-        var updated = service.Update(created.Id, updateRequest);
+        var updated = service.Update(created.Id, updateRequest, UserId);
 
         Assert.NotNull(updated);
         Assert.Equal(created.Id, updated.Id);
@@ -192,7 +226,7 @@ public class GoalServiceTests
             ProgressPercentage: 50,
             IsArchived: false
         );
-        var created = service.Create(createRequest);
+        var created = service.Create(createRequest, UserId);
 
         var updateRequest = new UpdateGoalRequest(
             Title: null,
@@ -201,7 +235,7 @@ public class GoalServiceTests
             IsArchived: null
         );
 
-        var updated = service.Update(created.Id, updateRequest);
+        var updated = service.Update(created.Id, updateRequest, UserId);
 
         Assert.NotNull(updated);
         Assert.Equal("Keep Title", updated.Title);
@@ -216,53 +250,71 @@ public class GoalServiceTests
         var service = new GoalService();
         var updateRequest = new UpdateGoalRequest("New", DateTime.UtcNow.AddDays(1), 100, true);
 
-        var result = service.Update(999, updateRequest);
+        var result = service.Update(999, updateRequest, UserId);
 
         Assert.Null(result);
+    }
+
+    [Fact]
+    public void UpdateGoal_ReturnsNullWhenGoalBelongsToOtherUser()
+    {
+        var service = new GoalService();
+        var created = service.Create(
+            new CreateGoalRequest("Other User Goal", DateTime.UtcNow.AddDays(1)),
+            OtherUserId
+        );
+        var updateRequest = new UpdateGoalRequest("Hacked", null, null, null);
+
+        var result = service.Update(created.Id, updateRequest, UserId);
+
+        Assert.Null(result);
+        var otherUserGoal = service.GetById(created.Id, OtherUserId);
+        Assert.NotNull(otherUserGoal);
+        Assert.Equal("Other User Goal", otherUserGoal.Title);
     }
 
     [Fact]
     public void UpdateGoal_ThrowsWhenTitleIsWhitespace()
     {
         var service = new GoalService();
-        var created = service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)));
+        var created = service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)), UserId);
         var updateRequest = new UpdateGoalRequest("   ", null, null, null);
 
-        Assert.Throws<ArgumentException>(() => service.Update(created.Id, updateRequest));
+        Assert.Throws<ArgumentException>(() => service.Update(created.Id, updateRequest, UserId));
     }
 
     [Fact]
     public void UpdateGoal_ThrowsWhenProgressPercentageLessThanZero()
     {
         var service = new GoalService();
-        service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)));
+        service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)), UserId);
         var updateRequest = new UpdateGoalRequest(null, null, -1, null);
 
-        Assert.Throws<ArgumentException>(() => service.Update(1, updateRequest));
+        Assert.Throws<ArgumentException>(() => service.Update(1, updateRequest, UserId));
     }
 
     [Fact]
     public void UpdateGoal_ThrowsWhenProgressPercentageGreaterThan100()
     {
         var service = new GoalService();
-        service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)));
+        service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)), UserId);
         var updateRequest = new UpdateGoalRequest(null, null, 150, null);
 
-        Assert.Throws<ArgumentException>(() => service.Update(1, updateRequest));
+        Assert.Throws<ArgumentException>(() => service.Update(1, updateRequest, UserId));
     }
 
     [Fact]
     public void DeleteGoal_RemovesGoal()
     {
         var service = new GoalService();
-        var created = service.Create(new CreateGoalRequest("To Delete", DateTime.UtcNow.AddDays(1)));
-        Assert.Single(service.GetAll());
+        var created = service.Create(new CreateGoalRequest("To Delete", DateTime.UtcNow.AddDays(1)), UserId);
+        Assert.Single(service.GetAll(UserId));
 
-        var result = service.Delete(created.Id);
+        var result = service.Delete(created.Id, UserId);
 
         Assert.True(result);
-        Assert.Empty(service.GetAll());
-        Assert.Null(service.GetById(created.Id));
+        Assert.Empty(service.GetAll(UserId));
+        Assert.Null(service.GetById(created.Id, UserId));
     }
 
     [Fact]
@@ -270,8 +322,23 @@ public class GoalServiceTests
     {
         var service = new GoalService();
 
-        var result = service.Delete(999);
+        var result = service.Delete(999, UserId);
 
         Assert.False(result);
+    }
+
+    [Fact]
+    public void DeleteGoal_ReturnsFalseWhenGoalBelongsToOtherUser()
+    {
+        var service = new GoalService();
+        var created = service.Create(
+            new CreateGoalRequest("Other User Goal", DateTime.UtcNow.AddDays(1)),
+            OtherUserId
+        );
+
+        var result = service.Delete(created.Id, UserId);
+
+        Assert.False(result);
+        Assert.Single(service.GetAll(OtherUserId));
     }
 }
