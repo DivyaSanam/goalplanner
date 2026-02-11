@@ -8,23 +8,24 @@ public class GoalService : IGoalService
     private int _nextId = 1;
     private readonly object _lock = new();
 
-    public IReadOnlyList<Goal> GetAll()
+    public IReadOnlyList<Goal> GetAll(string userId)
     {
         lock (_lock)
         {
-            return _goals.ToList();
+            return _goals.Where(g => g.UserId == userId).ToList();
         }
     }
 
-    public Goal? GetById(int id)
+    public Goal? GetById(int id, string userId)
     {
         lock (_lock)
         {
-            return _goals.Find(g => g.Id == id);
+            var goal = _goals.Find(g => g.Id == id);
+            return goal is not null && goal.UserId == userId ? goal : null;
         }
     }
 
-    public Goal Create(CreateGoalRequest request)
+    public Goal Create(CreateGoalRequest request, string userId)
     {
         if (string.IsNullOrWhiteSpace(request.Title))
             throw new ArgumentException("Title cannot be null, empty, or whitespace.", nameof(request));
@@ -39,6 +40,7 @@ public class GoalService : IGoalService
         {
             var goal = new Goal(
                 Id: _nextId++,
+                UserId: userId,
                 request.Title.Trim(),
                 request.TargetDate,
                 request.ProgressPercentage,
@@ -49,7 +51,7 @@ public class GoalService : IGoalService
         }
     }
 
-    public Goal? Update(int id, UpdateGoalRequest request)
+    public Goal? Update(int id, UpdateGoalRequest request, string userId)
     {
         if (request.ProgressPercentage is { } pct && (pct < 0 || pct > 100))
             throw new ArgumentException("ProgressPercentage must be between 0 and 100.", nameof(request));
@@ -59,13 +61,14 @@ public class GoalService : IGoalService
 
         lock (_lock)
         {
-            var index = _goals.FindIndex(g => g.Id == id);
+            var index = _goals.FindIndex(g => g.Id == id && g.UserId == userId);
             if (index < 0)
                 return null;
 
             var existing = _goals[index];
             var updated = new Goal(
                 existing.Id,
+                existing.UserId,
                 request.Title ?? existing.Title,
                 request.TargetDate ?? existing.TargetDate,
                 request.ProgressPercentage ?? existing.ProgressPercentage,
@@ -76,11 +79,15 @@ public class GoalService : IGoalService
         }
     }
 
-    public bool Delete(int id)
+    public bool Delete(int id, string userId)
     {
         lock (_lock)
         {
-            return _goals.RemoveAll(g => g.Id == id) > 0;
+            var index = _goals.FindIndex(g => g.Id == id && g.UserId == userId);
+            if (index < 0)
+                return false;
+            _goals.RemoveAt(index);
+            return true;
         }
     }
 }
