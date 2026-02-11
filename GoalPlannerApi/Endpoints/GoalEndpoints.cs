@@ -1,5 +1,8 @@
+using System.Security.Claims;
 using GoalPlannerApi.Models;
 using GoalPlannerApi.Services;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
 namespace GoalPlannerApi.Endpoints;
 
@@ -7,30 +10,49 @@ public static class GoalEndpoints
 {
     public static void MapGoalEndpoints(this WebApplication app)
     {
-        // GET all goals
-        app.MapGet("/api/goals", (IGoalService goalService) =>
+        var goalGroup = app.MapGroup("/api/goals")
+            .WithTags("Goals")
+            .RequireAuthorization();
+
+        goalGroup.MapGet("/", async (
+            HttpContext httpContext,
+            IGoalService goalService,
+            CancellationToken ct) =>
         {
-            var goals = goalService.GetAll();
+            var userId = GetUserId(httpContext);
+            if (userId is null) return Results.Unauthorized();
+
+            var goals = await goalService.GetAllAsync(userId.Value, ct);
             return Results.Ok(goals);
         })
-        .WithName("GetGoals")
-        .WithTags("Goals");
+        .WithName("GetGoals");
 
-        // GET goal by id
-        app.MapGet("/api/goals/{id:int}", (int id, IGoalService goalService) =>
+        goalGroup.MapGet("/{id:guid}", async (
+            Guid id,
+            HttpContext httpContext,
+            IGoalService goalService,
+            CancellationToken ct) =>
         {
-            var goal = goalService.GetById(id);
+            var userId = GetUserId(httpContext);
+            if (userId is null) return Results.Unauthorized();
+
+            var goal = await goalService.GetByIdAsync(id, userId.Value, ct);
             return goal is not null ? Results.Ok(goal) : Results.NotFound();
         })
-        .WithName("GetGoalById")
-        .WithTags("Goals");
+        .WithName("GetGoalById");
 
-        // POST create goal
-        app.MapPost("/api/goals", (CreateGoalRequest request, IGoalService goalService) =>
+        goalGroup.MapPost("/", async (
+            [FromBody] CreateGoalRequest request,
+            HttpContext httpContext,
+            IGoalService goalService,
+            CancellationToken ct) =>
         {
+            var userId = GetUserId(httpContext);
+            if (userId is null) return Results.Unauthorized();
+
             try
             {
-                var goal = goalService.Create(request);
+                var goal = await goalService.CreateAsync(request, userId.Value, ct);
                 return Results.Created($"/api/goals/{goal.Id}", goal);
             }
             catch (ArgumentException ex)
@@ -38,15 +60,21 @@ public static class GoalEndpoints
                 return Results.BadRequest(ex.Message);
             }
         })
-        .WithName("CreateGoal")
-        .WithTags("Goals");
+        .WithName("CreateGoal");
 
-        // PUT update goal
-        app.MapPut("/api/goals/{id:int}", (int id, UpdateGoalRequest request, IGoalService goalService) =>
+        goalGroup.MapPut("/{id:guid}", async (
+            Guid id,
+            [FromBody] UpdateGoalRequest request,
+            HttpContext httpContext,
+            IGoalService goalService,
+            CancellationToken ct) =>
         {
+            var userId = GetUserId(httpContext);
+            if (userId is null) return Results.Unauthorized();
+
             try
             {
-                var goal = goalService.Update(id, request);
+                var goal = await goalService.UpdateAsync(id, request, userId.Value, ct);
                 return goal is not null ? Results.Ok(goal) : Results.NotFound();
             }
             catch (ArgumentException ex)
@@ -54,16 +82,28 @@ public static class GoalEndpoints
                 return Results.BadRequest(ex.Message);
             }
         })
-        .WithName("UpdateGoal")
-        .WithTags("Goals");
+        .WithName("UpdateGoal");
 
-        // DELETE goal
-        app.MapDelete("/api/goals/{id:int}", (int id, IGoalService goalService) =>
+        goalGroup.MapDelete("/{id:guid}", async (
+            Guid id,
+            HttpContext httpContext,
+            IGoalService goalService,
+            CancellationToken ct) =>
         {
-            var deleted = goalService.Delete(id);
+            var userId = GetUserId(httpContext);
+            if (userId is null) return Results.Unauthorized();
+
+            var deleted = await goalService.DeleteAsync(id, userId.Value, ct);
             return deleted ? Results.NoContent() : Results.NotFound();
         })
-        .WithName("DeleteGoal")
-        .WithTags("Goals");
+        .WithName("DeleteGoal");
+    }
+
+    private static Guid? GetUserId(HttpContext httpContext)
+    {
+        var userIdClaim = httpContext.User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? httpContext.User.FindFirst("sub")?.Value;
+
+        return Guid.TryParse(userIdClaim, out var userId) ? userId : null;
     }
 }

@@ -1,47 +1,32 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
+import type { Goal } from './api'
+import {
+  fetchGoals,
+  createGoal,
+  updateGoal,
+  deleteGoal,
+  clearStoredToken,
+  getStoredToken,
+} from './api'
+import './App.css'
 
-const API_BASE = 'http://localhost:5197/api'
-
-interface Goal {
-  id: number
-  title: string
-  targetDate: string
-  progressPercentage: number
-  isArchived: boolean
-}
-
-const baseButtonStyle: React.CSSProperties = {
-  padding: '0.5rem 1rem',
-  border: 'none',
-  borderRadius: 8,
-  cursor: 'pointer',
-  fontSize: '0.95rem',
-}
-
-const editButtonStyle: React.CSSProperties = {
-  ...baseButtonStyle,
-  marginRight: '0.5rem',
-  backgroundColor: '#2563eb',
-  color: 'white',
-}
-
-const deleteButtonStyle: React.CSSProperties = {
-  ...baseButtonStyle,
-  backgroundColor: '#dc2626',
-  color: 'white',
-}
-
-const primaryButtonStyle: React.CSSProperties = {
-  ...baseButtonStyle,
-  backgroundColor: '#16a34a',
-  color: 'white',
-}
-
-const secondaryButtonStyle: React.CSSProperties = {
-  ...baseButtonStyle,
-  marginLeft: '0.5rem',
-  backgroundColor: '#6b7280',
-  color: 'white',
+function getUsernameFromToken(token: string | null): string | null {
+  if (!token) return null
+  try {
+    const parts = token.split('.')
+    if (parts.length !== 3) return null
+    const payload = JSON.parse(
+      atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'))
+    )
+    return (
+      payload.unique_name ??
+      payload.name ??
+      payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'] ??
+      null
+    )
+  } catch {
+    return null
+  }
 }
 
 function App() {
@@ -53,7 +38,9 @@ function App() {
   const [title, setTitle] = useState('')
   const [targetDate, setTargetDate] = useState('')
   const [progressPercentage, setProgressPercentage] = useState(0)
-  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+
+  const username = useMemo(() => getUsernameFromToken(getStoredToken()), [])
 
   useEffect(() => {
     const timer = successMessage
@@ -62,12 +49,10 @@ function App() {
     return () => clearTimeout(timer)
   }, [successMessage])
 
-  const fetchGoals = async () => {
+  const loadGoals = async () => {
     try {
       setError(null)
-      const res = await fetch(`${API_BASE}/goals`)
-      if (!res.ok) throw new Error('Failed to fetch goals')
-      const data = await res.json()
+      const data = await fetchGoals()
       setGoals(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error')
@@ -77,7 +62,7 @@ function App() {
   }
 
   useEffect(() => {
-    fetchGoals()
+    loadGoals()
   }, [])
 
   const resetForm = () => {
@@ -94,15 +79,14 @@ function App() {
     setEditingId(goal.id)
   }
 
-  const handleDelete = async (id: number) => {
+  const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this goal?')) return
     try {
       setError(null)
       setRequestInProgress(true)
-      const res = await fetch(`${API_BASE}/goals/${id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error('Failed to delete goal')
+      await deleteGoal(id)
       setSuccessMessage('Goal deleted successfully.')
-      await fetchGoals()
+      await loadGoals()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error')
     } finally {
@@ -119,34 +103,19 @@ function App() {
         title: title.trim(),
         targetDate,
         progressPercentage: Number(progressPercentage),
+        isArchived: false,
       }
 
       if (editingId !== null) {
-        const res = await fetch(`${API_BASE}/goals/${editingId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-        if (!res.ok) {
-          const msg = await res.text()
-          throw new Error(msg || 'Failed to update goal')
-        }
+        await updateGoal(editingId, payload)
         setSuccessMessage('Goal updated successfully.')
         resetForm()
       } else {
-        const res = await fetch(`${API_BASE}/goals`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        })
-        if (!res.ok) {
-          const msg = await res.text()
-          throw new Error(msg || 'Failed to create goal')
-        }
+        await createGoal(payload)
         setSuccessMessage('Goal created successfully.')
         resetForm()
       }
-      await fetchGoals()
+      await loadGoals()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error')
     } finally {
@@ -154,67 +123,50 @@ function App() {
     }
   }
 
-  return (
-    <div
-      style={{
-        maxWidth: 560,
-        margin: '0 auto',
-        padding: '2rem',
-        minHeight: '100vh',
-      }}
-    >
-      <h1 style={{ marginBottom: '0.5rem', fontSize: '1.75rem' }}>Goal Planner</h1>
+  const handleLogout = () => {
+    clearStoredToken()
+    window.location.href = '/login'
+  }
 
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          marginBottom: '2rem',
-          padding: '1.5rem',
-          border: '1px solid #e5e7eb',
-          borderRadius: 12,
-          backgroundColor: '#f9fafb',
-        }}
-      >
-        <div style={{ marginBottom: '1rem' }}>
-          <label htmlFor="title" style={{ display: 'block', marginBottom: 4, fontWeight: 500 }}>
-            Title
-          </label>
+  return (
+    <div className="app-container">
+      <header className="app-header">
+        <h1 className="app-title">Goal Planner</h1>
+        <div className="app-header-right">
+          {username && <span className="app-username">{username}</span>}
+          <button
+            type="button"
+            className="btn btn-logout"
+            onClick={handleLogout}
+          >
+            Logout
+          </button>
+        </div>
+      </header>
+
+      <form className="app-form" onSubmit={handleSubmit}>
+        <div>
+          <label htmlFor="title">Title</label>
           <input
             id="title"
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
-            style={{
-              width: '100%',
-              padding: '0.5rem 0.75rem',
-              borderRadius: 8,
-              border: '1px solid #d1d5db',
-            }}
           />
         </div>
-        <div style={{ marginBottom: '1rem' }}>
-          <label htmlFor="targetDate" style={{ display: 'block', marginBottom: 4, fontWeight: 500 }}>
-            Target Date
-          </label>
+        <div>
+          <label htmlFor="targetDate">Target Date</label>
           <input
             id="targetDate"
             type="date"
             value={targetDate}
             onChange={(e) => setTargetDate(e.target.value)}
             required
-            style={{
-              width: '100%',
-              padding: '0.5rem 0.75rem',
-              borderRadius: 8,
-              border: '1px solid #d1d5db',
-            }}
           />
         </div>
-        <div style={{ marginBottom: '1rem' }}>
-          <label htmlFor="progress" style={{ display: 'block', marginBottom: 4, fontWeight: 500 }}>
-            Progress %
-          </label>
+        <div>
+          <label htmlFor="progress">Progress %</label>
           <input
             id="progress"
             type="number"
@@ -222,44 +174,22 @@ function App() {
             max={100}
             value={progressPercentage}
             onChange={(e) => setProgressPercentage(Number(e.target.value))}
-            style={{
-              width: '100%',
-              padding: '0.5rem 0.75rem',
-              borderRadius: 8,
-              border: '1px solid #d1d5db',
-            }}
           />
         </div>
-        <div>
+        <div className="app-form-buttons">
           <button
             type="submit"
+            className="btn btn-primary"
             disabled={requestInProgress}
-            style={{
-              ...primaryButtonStyle,
-              opacity: requestInProgress ? 0.6 : 1,
-              cursor: requestInProgress ? 'not-allowed' : 'pointer',
-            }}
-            onMouseOver={(e) => {
-              if (!requestInProgress) e.currentTarget.style.backgroundColor = '#15803d'
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.backgroundColor = '#16a34a'
-            }}
           >
             {editingId !== null ? 'Update Goal' : 'Add Goal'}
           </button>
           {editingId !== null && (
             <button
               type="button"
-              style={secondaryButtonStyle}
+              className="btn btn-secondary"
               onClick={resetForm}
               disabled={requestInProgress}
-              onMouseOver={(e) => {
-                if (!requestInProgress) e.currentTarget.style.backgroundColor = '#4b5563'
-              }}
-              onMouseOut={(e) => {
-                e.currentTarget.style.backgroundColor = '#6b7280'
-              }}
             >
               Cancel Edit
             </button>
@@ -267,91 +197,38 @@ function App() {
         </div>
       </form>
 
-      {error && (
-        <p
-          style={{
-            color: '#dc2626',
-            backgroundColor: '#fef2f2',
-            padding: '0.75rem 1rem',
-            borderRadius: 8,
-            marginBottom: '1rem',
-            fontWeight: 500,
-          }}
-        >
-          {error}
-        </p>
-      )}
+      {error && <p className="message-error">{error}</p>}
 
       {successMessage && (
-        <p
-          style={{
-            color: '#15803d',
-            backgroundColor: '#f0fdf4',
-            padding: '0.75rem 1rem',
-            borderRadius: 8,
-            marginBottom: '1rem',
-            fontWeight: 500,
-          }}
-        >
-          {successMessage}
-        </p>
+        <p className="message-success">{successMessage}</p>
       )}
 
       {loading ? (
-        <p style={{ color: '#6b7280' }}>Loading goals...</p>
+        <p className="loading-text">Loading goals...</p>
       ) : goals.length === 0 ? (
-        <p
-          style={{
-            textAlign: 'center',
-            color: '#6b7280',
-            padding: '2rem',
-          }}
-        >
-          No goals yet. Add your first goal!
-        </p>
+        <p className="empty-text">No goals yet. Add your first goal!</p>
       ) : (
-        <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+        <ul className="goals-list">
           {goals.map((goal) => (
-            <li
-              key={goal.id}
-              style={{
-                padding: '1.25rem',
-                marginBottom: '1rem',
-                border: '1px solid #e5e7eb',
-                borderRadius: 12,
-                backgroundColor: '#ffffff',
-                boxShadow: '0 1px 3px rgba(0,0,0,0.08)',
-              }}
-            >
-              <strong style={{ fontSize: '1.1rem' }}>{goal.title}</strong>
-              <span style={{ marginLeft: '0.5rem', opacity: 0.85 }}>
-                {new Date(goal.targetDate).toLocaleDateString()} • {goal.progressPercentage}%
+            <li key={goal.id} className="goal-card">
+              <strong className="goal-card-title">{goal.title}</strong>
+              <span className="goal-card-meta">
+                {new Date(goal.targetDate).toLocaleDateString()} •{' '}
+                {goal.progressPercentage}%
               </span>
-              <div style={{ marginTop: '1rem' }}>
+              <div className="goal-card-actions">
                 <button
                   type="button"
-                  style={editButtonStyle}
+                  className="btn btn-edit"
                   disabled={requestInProgress}
-                  onMouseOver={(e) => {
-                    if (!requestInProgress) e.currentTarget.style.backgroundColor = '#1d4ed8'
-                  }}
-                  onMouseOut={(e) => {
-                    e.currentTarget.style.backgroundColor = '#2563eb'
-                  }}
                   onClick={() => handleEdit(goal)}
                 >
                   Edit
                 </button>
                 <button
                   type="button"
-                  style={deleteButtonStyle}
+                  className="btn btn-delete"
                   disabled={requestInProgress}
-                  onMouseOver={(e) => {
-                    if (!requestInProgress) e.currentTarget.style.backgroundColor = '#b91c1c'
-                  }}
-                  onMouseOut={(e) => {
-                    e.currentTarget.style.backgroundColor = '#dc2626'
-                  }}
                   onClick={() => handleDelete(goal.id)}
                 >
                   Delete

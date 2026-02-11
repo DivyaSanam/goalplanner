@@ -1,15 +1,39 @@
+using GoalPlannerApi.Data;
 using GoalPlannerApi.Models;
 using GoalPlannerApi.Services;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace GoalPlannerApi.Tests.Services;
 
 public class GoalServiceTests
 {
-    [Fact]
-    public void CreateGoal_AddsGoal()
+    private static (AppDbContext Db, Guid UserId) CreateTestContext(string dbName)
     {
-        var service = new GoalService();
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .Options;
+
+        var db = new AppDbContext(options);
+        db.Database.EnsureCreated();
+
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            Username = "testuser",
+            PasswordHash = "hash"
+        };
+        db.Users.Add(user);
+        db.SaveChanges();
+
+        return (db, user.Id);
+    }
+
+    [Fact]
+    public async Task CreateGoal_AddsGoal()
+    {
+        var (db, userId) = CreateTestContext(nameof(CreateGoal_AddsGoal));
+        var service = new GoalService(db);
         var targetDate = DateTime.UtcNow.AddDays(1);
         var request = new CreateGoalRequest(
             Title: "Learn C#",
@@ -18,123 +42,135 @@ public class GoalServiceTests
             IsArchived: false
         );
 
-        var goal = service.Create(request);
+        var goal = await service.CreateAsync(request, userId);
 
-        Assert.Equal(1, goal.Id);
+        Assert.NotEqual(Guid.Empty, goal.Id);
         Assert.Equal("Learn C#", goal.Title);
         Assert.Equal(targetDate, goal.TargetDate);
         Assert.Equal(0, goal.ProgressPercentage);
         Assert.False(goal.IsArchived);
+        Assert.Equal(userId, goal.UserId);
     }
 
     [Fact]
-    public void CreateGoal_TrimsTitle()
+    public async Task CreateGoal_TrimsTitle()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(CreateGoal_TrimsTitle));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: "  Padded Title  ",
             TargetDate: DateTime.UtcNow.AddDays(1),
             ProgressPercentage: 50
         );
 
-        var goal = service.Create(request);
+        var goal = await service.CreateAsync(request, userId);
 
         Assert.Equal("Padded Title", goal.Title);
     }
 
     [Fact]
-    public void CreateGoal_ThrowsWhenTitleIsNull()
+    public async Task CreateGoal_ThrowsWhenTitleIsNull()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(CreateGoal_ThrowsWhenTitleIsNull));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: null!,
             TargetDate: DateTime.UtcNow.AddDays(1)
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request, userId));
     }
 
     [Fact]
-    public void CreateGoal_ThrowsWhenTitleIsWhitespace()
+    public async Task CreateGoal_ThrowsWhenTitleIsWhitespace()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(CreateGoal_ThrowsWhenTitleIsWhitespace));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: "   ",
             TargetDate: DateTime.UtcNow.AddDays(1)
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request, userId));
     }
 
     [Fact]
-    public void CreateGoal_ThrowsWhenProgressPercentageLessThanZero()
+    public async Task CreateGoal_ThrowsWhenProgressPercentageLessThanZero()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(CreateGoal_ThrowsWhenProgressPercentageLessThanZero));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: "Valid",
             TargetDate: DateTime.UtcNow.AddDays(1),
             ProgressPercentage: -1
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request, userId));
     }
 
     [Fact]
-    public void CreateGoal_ThrowsWhenProgressPercentageGreaterThan100()
+    public async Task CreateGoal_ThrowsWhenProgressPercentageGreaterThan100()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(CreateGoal_ThrowsWhenProgressPercentageGreaterThan100));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: "Valid",
             TargetDate: DateTime.UtcNow.AddDays(1),
             ProgressPercentage: 101
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request, userId));
     }
 
     [Fact]
-    public void CreateGoal_ThrowsWhenTargetDateIsInThePast()
+    public async Task CreateGoal_ThrowsWhenTargetDateIsInThePast()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(CreateGoal_ThrowsWhenTargetDateIsInThePast));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: "Valid",
             TargetDate: DateTime.UtcNow.AddDays(-1),
             ProgressPercentage: 0
         );
 
-        Assert.Throws<ArgumentException>(() => service.Create(request));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.CreateAsync(request, userId));
     }
 
     [Fact]
-    public void GetAll_ReturnsCorrectCount()
+    public async Task GetAll_ReturnsCorrectCount()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(GetAll_ReturnsCorrectCount));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: "Goal 1",
             TargetDate: DateTime.UtcNow.AddDays(1)
         );
 
-        Assert.Empty(service.GetAll());
+        var empty = await service.GetAllAsync(userId);
+        Assert.Empty(empty);
 
-        service.Create(request);
-        Assert.Single(service.GetAll());
+        await service.CreateAsync(request, userId);
+        var one = await service.GetAllAsync(userId);
+        Assert.Single(one);
 
-        service.Create(request with { Title = "Goal 2" });
-        Assert.Equal(2, service.GetAll().Count);
+        await service.CreateAsync(request with { Title = "Goal 2" }, userId);
+        var two = await service.GetAllAsync(userId);
+        Assert.Equal(2, two.Count);
     }
 
     [Fact]
-    public void GetById_ReturnsCorrectGoal()
+    public async Task GetById_ReturnsCorrectGoal()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(GetById_ReturnsCorrectGoal));
+        var service = new GoalService(db);
         var request = new CreateGoalRequest(
             Title: "Find Me",
             TargetDate: DateTime.UtcNow.AddDays(1),
             ProgressPercentage: 75
         );
-        var created = service.Create(request);
+        var created = await service.CreateAsync(request, userId);
 
-        var found = service.GetById(created.Id);
+        var found = await service.GetByIdAsync(created.Id, userId);
 
         Assert.NotNull(found);
         Assert.Equal(created.Id, found.Id);
@@ -143,26 +179,45 @@ public class GoalServiceTests
     }
 
     [Fact]
-    public void GetById_ReturnsNullForNonExistentId()
+    public async Task GetById_ReturnsNullForNonExistentId()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(GetById_ReturnsNullForNonExistentId));
+        var service = new GoalService(db);
 
-        var result = service.GetById(999);
+        var result = await service.GetByIdAsync(Guid.NewGuid(), userId);
 
         Assert.Null(result);
     }
 
     [Fact]
-    public void UpdateGoal_ModifiesProperties()
+    public async Task GetById_ReturnsNullForOtherUserGoal()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(GetById_ReturnsNullForOtherUserGoal));
+        var otherUser = new User { Id = Guid.NewGuid(), Username = "other", PasswordHash = "hash" };
+        db.Users.Add(otherUser);
+        db.SaveChanges();
+
+        var service = new GoalService(db);
+        var request = new CreateGoalRequest("Other's Goal", DateTime.UtcNow.AddDays(1));
+        var created = await service.CreateAsync(request, otherUser.Id);
+
+        var found = await service.GetByIdAsync(created.Id, userId);
+
+        Assert.Null(found);
+    }
+
+    [Fact]
+    public async Task UpdateGoal_ModifiesProperties()
+    {
+        var (db, userId) = CreateTestContext(nameof(UpdateGoal_ModifiesProperties));
+        var service = new GoalService(db);
         var createRequest = new CreateGoalRequest(
             Title: "Original Title",
             TargetDate: DateTime.UtcNow.AddDays(1),
             ProgressPercentage: 10,
             IsArchived: false
         );
-        var created = service.Create(createRequest);
+        var created = await service.CreateAsync(createRequest, userId);
 
         var updateRequest = new UpdateGoalRequest(
             Title: "Updated Title",
@@ -171,7 +226,7 @@ public class GoalServiceTests
             IsArchived: true
         );
 
-        var updated = service.Update(created.Id, updateRequest);
+        var updated = await service.UpdateAsync(created.Id, updateRequest, userId);
 
         Assert.NotNull(updated);
         Assert.Equal(created.Id, updated.Id);
@@ -182,9 +237,10 @@ public class GoalServiceTests
     }
 
     [Fact]
-    public void UpdateGoal_PreservesUnchangedProperties()
+    public async Task UpdateGoal_PreservesUnchangedProperties()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(UpdateGoal_PreservesUnchangedProperties));
+        var service = new GoalService(db);
         var targetDate = DateTime.UtcNow.AddDays(1);
         var createRequest = new CreateGoalRequest(
             Title: "Keep Title",
@@ -192,7 +248,7 @@ public class GoalServiceTests
             ProgressPercentage: 50,
             IsArchived: false
         );
-        var created = service.Create(createRequest);
+        var created = await service.CreateAsync(createRequest, userId);
 
         var updateRequest = new UpdateGoalRequest(
             Title: null,
@@ -201,7 +257,7 @@ public class GoalServiceTests
             IsArchived: null
         );
 
-        var updated = service.Update(created.Id, updateRequest);
+        var updated = await service.UpdateAsync(created.Id, updateRequest, userId);
 
         Assert.NotNull(updated);
         Assert.Equal("Keep Title", updated.Title);
@@ -211,67 +267,90 @@ public class GoalServiceTests
     }
 
     [Fact]
-    public void UpdateGoal_ReturnsNullForNonExistentId()
+    public async Task UpdateGoal_ReturnsNullForNonExistentId()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(UpdateGoal_ReturnsNullForNonExistentId));
+        var service = new GoalService(db);
         var updateRequest = new UpdateGoalRequest("New", DateTime.UtcNow.AddDays(1), 100, true);
 
-        var result = service.Update(999, updateRequest);
+        var result = await service.UpdateAsync(Guid.NewGuid(), updateRequest, userId);
 
         Assert.Null(result);
     }
 
     [Fact]
-    public void UpdateGoal_ThrowsWhenTitleIsWhitespace()
+    public async Task UpdateGoal_ThrowsWhenTitleIsWhitespace()
     {
-        var service = new GoalService();
-        var created = service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)));
+        var (db, userId) = CreateTestContext(nameof(UpdateGoal_ThrowsWhenTitleIsWhitespace));
+        var service = new GoalService(db);
+        var created = await service.CreateAsync(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)), userId);
         var updateRequest = new UpdateGoalRequest("   ", null, null, null);
 
-        Assert.Throws<ArgumentException>(() => service.Update(created.Id, updateRequest));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateAsync(created.Id, updateRequest, userId));
     }
 
     [Fact]
-    public void UpdateGoal_ThrowsWhenProgressPercentageLessThanZero()
+    public async Task UpdateGoal_ThrowsWhenProgressPercentageLessThanZero()
     {
-        var service = new GoalService();
-        service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)));
+        var (db, userId) = CreateTestContext(nameof(UpdateGoal_ThrowsWhenProgressPercentageLessThanZero));
+        var service = new GoalService(db);
+        var created = await service.CreateAsync(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)), userId);
         var updateRequest = new UpdateGoalRequest(null, null, -1, null);
 
-        Assert.Throws<ArgumentException>(() => service.Update(1, updateRequest));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateAsync(created.Id, updateRequest, userId));
     }
 
     [Fact]
-    public void UpdateGoal_ThrowsWhenProgressPercentageGreaterThan100()
+    public async Task UpdateGoal_ThrowsWhenProgressPercentageGreaterThan100()
     {
-        var service = new GoalService();
-        service.Create(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)));
+        var (db, userId) = CreateTestContext(nameof(UpdateGoal_ThrowsWhenProgressPercentageGreaterThan100));
+        var service = new GoalService(db);
+        var created = await service.CreateAsync(new CreateGoalRequest("Title", DateTime.UtcNow.AddDays(1)), userId);
         var updateRequest = new UpdateGoalRequest(null, null, 150, null);
 
-        Assert.Throws<ArgumentException>(() => service.Update(1, updateRequest));
+        await Assert.ThrowsAsync<ArgumentException>(() => service.UpdateAsync(created.Id, updateRequest, userId));
     }
 
     [Fact]
-    public void DeleteGoal_RemovesGoal()
+    public async Task DeleteGoal_RemovesGoal()
     {
-        var service = new GoalService();
-        var created = service.Create(new CreateGoalRequest("To Delete", DateTime.UtcNow.AddDays(1)));
-        Assert.Single(service.GetAll());
+        var (db, userId) = CreateTestContext(nameof(DeleteGoal_RemovesGoal));
+        var service = new GoalService(db);
+        var created = await service.CreateAsync(new CreateGoalRequest("To Delete", DateTime.UtcNow.AddDays(1)), userId);
+        Assert.Single(await service.GetAllAsync(userId));
 
-        var result = service.Delete(created.Id);
+        var result = await service.DeleteAsync(created.Id, userId);
 
         Assert.True(result);
-        Assert.Empty(service.GetAll());
-        Assert.Null(service.GetById(created.Id));
+        Assert.Empty(await service.GetAllAsync(userId));
+        Assert.Null(await service.GetByIdAsync(created.Id, userId));
     }
 
     [Fact]
-    public void DeleteGoal_ReturnsFalseForNonExistentId()
+    public async Task DeleteGoal_ReturnsFalseForNonExistentId()
     {
-        var service = new GoalService();
+        var (db, userId) = CreateTestContext(nameof(DeleteGoal_ReturnsFalseForNonExistentId));
+        var service = new GoalService(db);
 
-        var result = service.Delete(999);
+        var result = await service.DeleteAsync(Guid.NewGuid(), userId);
 
         Assert.False(result);
+    }
+
+    [Fact]
+    public async Task DeleteGoal_ReturnsFalseForOtherUserGoal()
+    {
+        var (db, userId) = CreateTestContext(nameof(DeleteGoal_ReturnsFalseForOtherUserGoal));
+        var otherUser = new User { Id = Guid.NewGuid(), Username = "other2", PasswordHash = "hash" };
+        db.Users.Add(otherUser);
+        db.SaveChanges();
+
+        var service = new GoalService(db);
+        var created = await service.CreateAsync(new CreateGoalRequest("Other's Goal", DateTime.UtcNow.AddDays(1)), otherUser.Id);
+
+        var result = await service.DeleteAsync(created.Id, userId);
+
+        Assert.False(result);
+        Assert.Single(await service.GetAllAsync(otherUser.Id));
     }
 }
