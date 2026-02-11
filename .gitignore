@@ -1,0 +1,21 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.pdb
+*.dll
+
+# Test coverage
+TestResults/
+coverage/
+
+# Frontend artifacts
+node_modules/
+dist/
+build/
+
+# IDE
+.vs/
+.vscode/
+*.log

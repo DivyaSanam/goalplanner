@@ -1,0 +1,34 @@
+@GoalPlannerApi_HostAddress = http://localhost:5197
+
+### Get all goals
+GET {{GoalPlannerApi_HostAddress}}/api/goals
+Accept: application/json
+
+### Get goal by id
+GET {{GoalPlannerApi_HostAddress}}/api/goals/1
+Accept: application/json
+
+### Create goal
+POST {{GoalPlannerApi_HostAddress}}/api/goals
+Content-Type: application/json
+
+{
+  "title": "Learn ASP.NET Core",
+  "targetDate": "2025-06-30T00:00:00Z",
+  "progressPercentage": 25,
+  "isArchived": false
+}
+
+### Update goal
+PUT {{GoalPlannerApi_HostAddress}}/api/goals/1
+Content-Type: application/json
+
+{
+  "title": "Learn ASP.NET Core",
+  "targetDate": "2025-07-31T00:00:00Z",
+  "progressPercentage": 50,
+  "isArchived": false
+}
+
+### Delete goal
+DELETE {{GoalPlannerApi_HostAddress}}/api/goals/1

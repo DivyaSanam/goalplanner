@@ -1,0 +1,28 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GoalPlannerApi", "GoalPlannerApi\GoalPlannerApi.csproj", "{8ED4B35B-6269-4973-9DE7-8511413268B4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GoalPlannerApi.Tests", "GoalPlannerApi.Tests\GoalPlannerApi.Tests.csproj", "{A2B9D1F5-8732-4A44-A543-D262D2AFB758}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{8ED4B35B-6269-4973-9DE7-8511413268B4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8ED4B35B-6269-4973-9DE7-8511413268B4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8ED4B35B-6269-4973-9DE7-8511413268B4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8ED4B35B-6269-4973-9DE7-8511413268B4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A2B9D1F5-8732-4A44-A543-D262D2AFB758}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A2B9D1F5-8732-4A44-A543-D262D2AFB758}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A2B9D1F5-8732-4A44-A543-D262D2AFB758}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A2B9D1F5-8732-4A44-A543-D262D2AFB758}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
